@@ -1,25 +1,31 @@
 "use client";
 import React, { useState, useEffect } from 'react';
-import { Home, Users, CheckCircle } from 'lucide-react';
+import { Home, Users, CheckCircle, Download } from 'lucide-react';
+import { useParams } from 'next/navigation';
 
-export default function AdminPage({ params }: { params: { orgId: string } }) {
+export default function AdminPage() {
+  const params = useParams();
+  const orgId = params.orgId as string;
+  
   const [visitors, setVisitors] = useState<any[]>([]);
   const [org, setOrg] = useState<{ id: string, name: string, type: string } | null>(null);
 
   const fetchVisitors = async () => {
-    const res = await fetch(`/api/admin/visitors?orgId=${params.orgId}`);
+    if (!orgId) return;
+    const res = await fetch(`/api/admin/visitors?orgId=${orgId}`);
     const data = await res.json();
     setVisitors(data || []);
   };
 
   useEffect(() => {
+    if (!orgId) return;
     fetch('/api/orgs').then(r => r.json()).then(data => {
-      setOrg(data.find((o: any) => o.id === params.orgId));
+      setOrg(data.find((o: any) => o.id === orgId));
     });
     fetchVisitors();
-    const int = setInterval(fetchVisitors, 3000); // Polling for real-time vibe
+    const int = setInterval(fetchVisitors, 3000);
     return () => clearInterval(int);
-  }, [params.orgId]);
+  }, [orgId]);
 
   const handleCheckout = async (logId: string) => {
     await fetch('/api/admin/visitors', {
@@ -30,7 +36,39 @@ export default function AdminPage({ params }: { params: { orgId: string } }) {
     fetchVisitors();
   };
 
-  if (!org) return <div>Loading Admin...</div>;
+  const exportToCSV = () => {
+    if (visitors.length === 0) return;
+    
+    // Define headers
+    const headers = ['Name', 'Phone', 'Company', 'Purpose', 'Status', 'Check In', 'Check Out'];
+    
+    // Map data
+    const rows = visitors.map(log => {
+      const v = log.visitor || {};
+      const checkInTime = new Date(log.checkInTime).toLocaleString();
+      const checkOutTime = log.checkOutTime ? new Date(log.checkOutTime).toLocaleString() : '';
+      return [
+        v.name || '',
+        v.phone || '',
+        v.companyName || '',
+        log.purpose || '',
+        log.status || '',
+        checkInTime,
+        checkOutTime
+      ].map(field => `"${String(field).replace(/"/g, '""')}"`).join(','); // Escape commas
+    });
+
+    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `${org?.name || 'organization'}_visitors.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  if (!org) return <div className="admin-container" style={{color: 'white', fontSize: '2rem'}}>Loading Admin ({orgId})...</div>;
 
   return (
     <div className="admin-container animate-fade-in" style={{display: 'flex', gap: '2rem'}}>
@@ -46,8 +84,14 @@ export default function AdminPage({ params }: { params: { orgId: string } }) {
 
       <main style={{flex: 1}}>
         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem'}}>
-          <h1>Visitor Logs</h1>
-          <span className="org-type-badge">{org.type} SECURITY</span>
+          <div style={{display: 'flex', alignItems: 'center', gap: '1rem'}}>
+            <h1>Visitor Logs</h1>
+            <span className="org-type-badge">{org.type} SECURITY</span>
+          </div>
+          
+          <button onClick={exportToCSV} className="btn btn-outline" style={{padding: '0.6rem 1rem'}}>
+            <Download size={16}/> Export Report
+          </button>
         </div>
 
         <div className="table-container">
@@ -93,7 +137,7 @@ export default function AdminPage({ params }: { params: { orgId: string } }) {
                   <td>
                     {log.status === 'ACTIVE' && (
                       <button onClick={() => handleCheckout(log.id)} className="btn btn-outline" style={{padding: '0.4rem 0.8rem', fontSize: '0.85rem'}}>
-                        <CheckCircle size={14}/> Clear Output
+                        <CheckCircle size={14}/> Check Out
                       </button>
                     )}
                   </td>
